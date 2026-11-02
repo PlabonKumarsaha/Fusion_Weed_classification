@@ -50,24 +50,29 @@ def run(name):
     if not os.path.exists(feat_path): print(f"[{name}] no features yet, skipping"); return
     if os.path.exists(out_path): print(f"[{name}] heads already done, skipping"); return
     d = np.load(feat_path)
-    sh_key = "Xsh" if "Xsh" in d else "Xdw"        # older forward-direction caches used Xdw
-    Xtr, Xte, Xsh = (d[k].astype(np.float32) for k in ("Xtr", "Xte", sh_key))
-    ytr, yte, ysh = d["ytr"], d["yte"], d["ysh" if "ysh" in d else "ydw"]
+    sh_key = "Xsh" if "Xsh" in d else ("Xdw" if "Xdw" in d else None)   # older caches used Xdw; invasive35 has none
+    Xtr, Xte = (d[k].astype(np.float32) for k in ("Xtr", "Xte"))
+    Xsh = d[sh_key].astype(np.float32) if sh_key else None
+    ytr, yte = d["ytr"], d["yte"]
+    ysh = (d["ysh"] if "ysh" in d else d["ydw"]) if sh_key else None
     ex = np.load(f"{EXTRA}/feats/{name}.npz") if EXTRA and os.path.exists(f"{EXTRA}/feats/{name}.npz") else None
-    res, res_ex = {}, {}
+    res, res_ex, preds = {}, {}, {}
     for hn, mk in HEADS.items():
         t0 = time.time()
         clf = make_pipeline(StandardScaler(), mk()).fit(Xtr, ytr)
-        res[hn] = dict(in_domain=metrics(yte, clf.predict(Xte)),
-                       shift=metrics(ysh, clf.predict(Xsh)),
+        preds[hn] = clf.predict(Xte)
+        res[hn] = dict(in_domain=metrics(yte, preds[hn]),
+                       shift=metrics(ysh, clf.predict(Xsh)) if Xsh is not None else None,
                        seconds=round(time.time() - t0, 1))
         if ex is not None:
             res_ex[hn] = dict(in_domain=res[hn]["in_domain"],
                               shift=metrics(ex["ysh"], clf.predict(ex["Xsh"].astype(np.float32))))
         print(f"  [{name}] {hn:9s} in-domain={res[hn]['in_domain']['acc']:.4f}  "
-              f"shift={res[hn]['shift']['acc']:.4f}  ({res[hn]['seconds']}s)", flush=True)
+              + (f"shift={res[hn]['shift']['acc']:.4f}  " if res[hn]["shift"] else "") + f"({res[hn]['seconds']}s)", flush=True)
     os.makedirs(f"{OUT}/heads", exist_ok=True)
     json.dump(res, open(out_path, "w"), indent=2)
+    os.makedirs(f"{OUT}/preds", exist_ok=True)                  # per-image test predictions (McNemar / bootstrap)
+    np.savez(f"{OUT}/preds/{name}.npz", yte=yte, **preds)
     if ex is not None:
         os.makedirs(f"{EXTRA}/heads", exist_ok=True)
         json.dump(res_ex, open(f"{EXTRA}/heads/{name}.json", "w"), indent=2)

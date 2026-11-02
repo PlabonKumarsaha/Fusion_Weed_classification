@@ -28,7 +28,17 @@ GBIF_LIVING_DIR = "weeds/gbif_living" # balanced, living-plant photos only (gbif
 # the shift test; living2dw trains on the living-plant-only GBIF set.
 DIRECTION = os.environ.get("HD_DIRECTION", "gbif2dw")
 OUT = {"gbif2dw": "results_hd", "dw2gbif": "results_hd_rev", "gbif900_2dw": "results_hd_900",
-       "dw2gbif649": "results_hd_rev649", "living2dw": "results_hd_living"}[DIRECTION]
+       "dw2gbif649": "results_hd_rev649", "living2dw": "results_hd_living",
+       "invasive35": "results_hd_invasive35", "invasive_field": "results_hd_invasive_field", "dw9": "results_hd_dw9"}[DIRECTION]
+# invasive35: the IUCN worst-invasive plant species of GBIF-Invasive35 (gbif_invasive_download.py), in-domain only
+# (no shift test); invasive_field is the same species with field photos only (no herbarium sheets).
+# dw9: the full DeepWeeds set (8 weeds + Negative, 17,509 images), in-domain only.
+# Classes are read from the dataset folders, replacing the 8 DeepWeeds species.
+GBIF_INVASIVE_DIR = {"invasive_field": "weeds/gbif_invasive_field", "dw9": "weeds/dw9"}.get(DIRECTION, "weeds/gbif_invasive35")
+INVASIVE_NAME = {"invasive_field": "GBIF-Invasive-Field", "dw9": "DeepWeeds-9"}.get(DIRECTION, "GBIF-Invasive35")
+if DIRECTION in ("invasive35", "invasive_field", "dw9"):
+    CLASSES = sorted(d for d in os.listdir(GBIF_INVASIVE_DIR) if os.path.isdir(os.path.join(GBIF_INVASIVE_DIR, d)))
+    NUM = len(CLASSES)
 
 # cheapest first, so partial results arrive early
 BACKBONES = ["mobilenet_v2", "resnet50", "densenet201", "vgg16", "vgg19", "regnet_y_32gf"]
@@ -95,6 +105,9 @@ def splits():
         tr, va, te = gbif_splits();      return tr, va, te, deepweeds_all(), "GBIF", "DeepWeeds"
     if DIRECTION == "gbif900_2dw":
         tr, va, te = _stratified(GBIF_LARGE_DIR); return tr, va, te, deepweeds_all(), "GBIF-900", "DeepWeeds"
+    if DIRECTION in ("invasive35", "invasive_field", "dw9"):
+        tr, va, te = _stratified(GBIF_INVASIVE_DIR)
+        return tr, va, te, (np.array([]), np.array([], int)), INVASIVE_NAME, None
     if DIRECTION == "living2dw":
         tr, va, te = _stratified(GBIF_LIVING_DIR); return tr, va, te, deepweeds_all(), "GBIF-Living", "DeepWeeds"
     tr, va, te = deepweeds_splits()

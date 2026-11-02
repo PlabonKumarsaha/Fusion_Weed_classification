@@ -38,3 +38,6 @@ Thumbs.db
 # ---- Scratch / temp ----
 scratchpad/
 *.log
+
+# ---- Paper build environment ----
+paper/.docenv/

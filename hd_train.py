@@ -59,20 +59,21 @@ def run(name):
 
     X, L = {}, {}
     for split, files in [("tr", ftr), ("va", fva), ("te", fte), ("sh", fsh)]:
-        X[split], L[split] = extract(model, head, files)
+        if len(files): X[split], L[split] = extract(model, head, files)
     os.makedirs(f"{OUT}/feats", exist_ok=True); os.makedirs(f"{OUT}/e2e", exist_ok=True)
     np.savez(feat_path, **{f"X{s}": X[s].astype(np.float16) for s in X},
-             ytr=ytr, yva=yva, yte=yte, ysh=ysh)
+             ytr=ytr, yva=yva, yte=yte, **({"ysh": ysh} if "sh" in X else {}))
 
     res = dict(backbone=name, direction=DIRECTION, best_epoch=best_ep, best_val_loss=round(best, 4),
                feat_dim=int(X["tr"].shape[1]), in_domain_name=in_name, shift_name=sh_name,
                in_domain=metrics(yte, L["te"].argmax(1)),
-               shift=metrics(ysh, L["sh"].argmax(1)),
-               seconds=round(time.time() - t0, 1), classes=CLASSES)
-    res["gap_acc"] = round(res["in_domain"]["acc"] - res["shift"]["acc"], 4)
+               shift=metrics(ysh, L["sh"].argmax(1)) if "sh" in L else None,
+               seconds=round(time.time() - t0, 1), classes=CLASSES,
+               test_pred=L["te"].argmax(1).tolist())             # per-image predictions for McNemar / bootstrap CIs
+    res["gap_acc"] = round(res["in_domain"]["acc"] - res["shift"]["acc"], 4) if res["shift"] else None
     json.dump(res, open(e2e_path, "w"), indent=2)
-    print(f"[{name}] E2E  {in_name} acc={res['in_domain']['acc']:.4f}  "
-          f"{sh_name} acc={res['shift']['acc']:.4f}  gap={res['gap_acc']:+.4f}  ({res['seconds']:.0f}s)", flush=True)
+    sh_txt = f"{sh_name} acc={res['shift']['acc']:.4f}  gap={res['gap_acc']:+.4f}  " if res["shift"] else ""
+    print(f"[{name}] E2E  {in_name} acc={res['in_domain']['acc']:.4f}  {sh_txt}({res['seconds']:.0f}s)", flush=True)
     del model; torch.mps.empty_cache() if DEVICE == "mps" else None
 
 if __name__ == "__main__":
