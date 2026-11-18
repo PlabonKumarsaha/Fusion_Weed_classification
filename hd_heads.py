@@ -24,7 +24,7 @@ from sklearn.tree import DecisionTreeClassifier
 from sklearn.naive_bayes import GaussianNB
 from xgboost import XGBClassifier
 
-from hd_common import BACKBONES, OUT, metrics
+from hd_common import BACKBONES, OUT, metrics, CLASS_WEIGHTED, balanced_weights, NUM
 EXTRA = os.environ.get("HD_EXTRA_SHIFT")
 
 warnings.filterwarnings("ignore")
@@ -45,6 +45,17 @@ HEADS = {
     "NB":        lambda: GaussianNB(),
 }
 
+def fit_head(hn, mk, Xtr, ytr):
+    """StandardScaler + classifier hn. In CLASS_WEIGHTED runs every training image is weighted by n / (K * n_c)
+    (sample_weight; for Gaussian NB this also makes the class priors equal); LDA, whose fit takes no sample weights,
+    gets equal class priors instead; kNN has no weighting option and is left unweighted."""
+    est, fit_kw = mk(), {}
+    if CLASS_WEIGHTED and hn == "LDA":
+        est.set_params(priors=np.full(NUM, 1.0 / NUM))
+    elif CLASS_WEIGHTED and hn != "kNN":
+        fit_kw = {f"{type(est).__name__.lower()}__sample_weight": balanced_weights(ytr, NUM)[ytr]}
+    return make_pipeline(StandardScaler(), est).fit(Xtr, ytr, **fit_kw)
+
 def run(name):
     feat_path, out_path = f"{OUT}/feats/{name}.npz", f"{OUT}/heads/{name}.json"
     if not os.path.exists(feat_path): print(f"[{name}] no features yet, skipping"); return
@@ -59,7 +70,7 @@ def run(name):
     res, res_ex, preds = {}, {}, {}
     for hn, mk in HEADS.items():
         t0 = time.time()
-        clf = make_pipeline(StandardScaler(), mk()).fit(Xtr, ytr)
+        clf = fit_head(hn, mk, Xtr, ytr)
         preds[hn] = clf.predict(Xte)
         res[hn] = dict(in_domain=metrics(yte, preds[hn]),
                        shift=metrics(ysh, clf.predict(Xsh)) if Xsh is not None else None,

@@ -9,7 +9,7 @@ import numpy as np
 import torch, torch.nn.functional as F
 
 from hd_common import (BACKBONES, CLASSES, DEVICE, OUT, DIRECTION, build, extract, splits,
-                       loader, train_tf, eval_tf, metrics)
+                       loader, train_tf, eval_tf, metrics, CLASS_WEIGHTED, balanced_weights, NUM)
 
 # 150 epochs matches the paper; early stopping (patience 6) is what actually ends training.
 # The first three backbones stopped at epochs 13/20/8, so raising the cap leaves them unchanged.
@@ -17,11 +17,13 @@ MAX_EPOCHS, PATIENCE, LR, BATCH = 150, 6, 1e-4, 32
 ACCUM = {"regnet_y_32gf": 2}   # 145M params: micro-batch 16 x 2 keeps the effective batch at 32
 
 @torch.no_grad()
-def val_loss(model, dl):
+def val_loss(model, dl, w=None):
+    """Mean (class-weighted, if w is given) cross-entropy on the validation split, used for early stopping."""
     model.eval(); tot = n = 0
     for xb, yb in dl:
         xb, yb = xb.to(DEVICE), yb.to(DEVICE)
-        tot += F.cross_entropy(model(xb), yb, reduction="sum").item(); n += len(yb)
+        tot += F.cross_entropy(model(xb), yb, weight=w, reduction="sum").item()
+        n += (w[yb].sum().item() if w is not None else len(yb))
     return tot / n
 
 def run(name):
@@ -36,6 +38,9 @@ def run(name):
     print(f"[{name}] {in_name} train {len(ftr)} / val {len(fva)} / test {len(fte)} "
           f"| shift {sh_name} {len(fsh)}", flush=True)
 
+    # class weights n / (K * n_c) from the training split (CLASS_WEIGHTED runs only; otherwise plain cross-entropy)
+    w = torch.tensor(balanced_weights(ytr, NUM), dtype=torch.float32, device=DEVICE) if CLASS_WEIGHTED else None
+    if w is not None: print(f"[{name}] class-weighted loss, weights {w.min().item():.3f}-{w.max().item():.3f}", flush=True)
     model, head = build(name)
     opt = torch.optim.Adam(model.parameters(), lr=LR)
     sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=3)
@@ -43,10 +48,10 @@ def run(name):
     for ep in range(1, MAX_EPOCHS + 1):
         model.train(); opt.zero_grad()
         for i, (xb, yb) in enumerate(tr, 1):
-            loss = F.cross_entropy(model(xb.to(DEVICE)), yb.to(DEVICE)) / accum
+            loss = F.cross_entropy(model(xb.to(DEVICE)), yb.to(DEVICE), weight=w) / accum
             loss.backward()
             if i % accum == 0 or i == len(tr): opt.step(); opt.zero_grad()
-        vl = val_loss(model, va); sched.step(vl)
+        vl = val_loss(model, va, w); sched.step(vl)
         print(f"  [{name}] epoch {ep:2d} val_loss={vl:.4f} lr={opt.param_groups[0]['lr']:.1e}", flush=True)
         if vl < best - 1e-5:
             best, best_ep, bad = vl, ep, 0
@@ -64,7 +69,7 @@ def run(name):
     np.savez(feat_path, **{f"X{s}": X[s].astype(np.float16) for s in X},
              ytr=ytr, yva=yva, yte=yte, **({"ysh": ysh} if "sh" in X else {}))
 
-    res = dict(backbone=name, direction=DIRECTION, best_epoch=best_ep, best_val_loss=round(best, 4),
+    res = dict(backbone=name, direction=DIRECTION, class_weighted=CLASS_WEIGHTED, best_epoch=best_ep, best_val_loss=round(best, 4),
                feat_dim=int(X["tr"].shape[1]), in_domain_name=in_name, shift_name=sh_name,
                in_domain=metrics(yte, L["te"].argmax(1)),
                shift=metrics(ysh, L["sh"].argmax(1)) if "sh" in L else None,

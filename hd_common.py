@@ -29,14 +29,30 @@ GBIF_LIVING_DIR = "weeds/gbif_living" # balanced, living-plant photos only (gbif
 DIRECTION = os.environ.get("HD_DIRECTION", "gbif2dw")
 OUT = {"gbif2dw": "results_hd", "dw2gbif": "results_hd_rev", "gbif900_2dw": "results_hd_900",
        "dw2gbif649": "results_hd_rev649", "living2dw": "results_hd_living",
-       "invasive35": "results_hd_invasive35", "invasive_field": "results_hd_invasive_field", "dw9": "results_hd_dw9"}[DIRECTION]
+       "invasive35": "results_hd_invasive35", "invasive_field": "results_hd_invasive_field", "dw9": "results_hd_dw9",
+       "gbif_weeds": "results_hd_gbif_weeds", "gbif_weeds3k": "results_hd_gbif_weeds3k", "dw9w": "results_hd_dw9w"}[DIRECTION]
 # invasive35: the IUCN worst-invasive plant species of GBIF-Invasive35 (gbif_invasive_download.py), in-domain only
 # (no shift test); invasive_field is the same species with field photos only (no herbarium sheets).
 # dw9: the full DeepWeeds set (8 weeds + Negative, 17,509 images), in-domain only.
+# gbif_weeds: GBIF-Weeds, field photos of 26 weed species (gbif_weeds_download.py), in-domain only.
 # Classes are read from the dataset folders, replacing the 8 DeepWeeds species.
-GBIF_INVASIVE_DIR = {"invasive_field": "weeds/gbif_invasive_field", "dw9": "weeds/dw9"}.get(DIRECTION, "weeds/gbif_invasive35")
-INVASIVE_NAME = {"invasive_field": "GBIF-Invasive-Field", "dw9": "DeepWeeds-9"}.get(DIRECTION, "GBIF-Invasive35")
-if DIRECTION in ("invasive35", "invasive_field", "dw9"):
+# gbif_weeds3k: the same 26 weed species capped at 3,000 images instead of 1,000 (unequal class sizes), trained with
+# class weighting (CLASS_WEIGHTED) instead of equal-size classes.
+# dw9w: DeepWeeds-9 (same images and split as dw9) trained with class weighting, so that both datasets use the same method.
+IN_DOMAIN_ONLY = ("invasive35", "invasive_field", "dw9", "gbif_weeds", "gbif_weeds3k", "dw9w")
+GBIF_INVASIVE_DIR = {"invasive_field": "weeds/gbif_invasive_field", "dw9": "weeds/dw9",
+                     "gbif_weeds": "weeds/gbif_weeds", "gbif_weeds3k": "weeds/gbif_weeds3k", "dw9w": "weeds/dw9"}.get(DIRECTION, "weeds/gbif_invasive35")
+INVASIVE_NAME = {"invasive_field": "GBIF-Invasive-Field", "dw9": "DeepWeeds-9",
+                 "gbif_weeds": "GBIF-Weeds", "gbif_weeds3k": "GBIF-Weeds", "dw9w": "DeepWeeds-9"}.get(DIRECTION, "GBIF-Invasive35")
+# Class weighting: each training image is weighted by n / (K * n_c) (inverse class frequency, scikit-learn's
+# "balanced" rule), in the CNN cross-entropy and in the classical classifiers.
+CLASS_WEIGHTED = DIRECTION in ("gbif_weeds3k", "dw9w")
+
+def balanced_weights(y, k):
+    """Per-class weights n / (k * n_c) for integer labels y in 0..k-1."""
+    counts = np.bincount(y, minlength=k).astype(np.float64)
+    return len(y) / (k * counts)
+if DIRECTION in IN_DOMAIN_ONLY:
     CLASSES = sorted(d for d in os.listdir(GBIF_INVASIVE_DIR) if os.path.isdir(os.path.join(GBIF_INVASIVE_DIR, d)))
     NUM = len(CLASSES)
 
@@ -105,7 +121,7 @@ def splits():
         tr, va, te = gbif_splits();      return tr, va, te, deepweeds_all(), "GBIF", "DeepWeeds"
     if DIRECTION == "gbif900_2dw":
         tr, va, te = _stratified(GBIF_LARGE_DIR); return tr, va, te, deepweeds_all(), "GBIF-900", "DeepWeeds"
-    if DIRECTION in ("invasive35", "invasive_field", "dw9"):
+    if DIRECTION in IN_DOMAIN_ONLY:
         tr, va, te = _stratified(GBIF_INVASIVE_DIR)
         return tr, va, te, (np.array([]), np.array([], int)), INVASIVE_NAME, None
     if DIRECTION == "living2dw":
