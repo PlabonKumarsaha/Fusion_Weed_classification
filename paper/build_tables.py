@@ -75,12 +75,14 @@ e2e_f = [acc(fld, "e2e", b) for b in BB if load(fld, "e2e", b)]
 best_f = max((acc(fld, "heads", b, c), BB[b], c) for b in BB if load(fld, "heads", b) for c in H12)
 
 # Table 4: studies on GBIF / citizen-science images of weeds and invasive plants
-table("Studies on GBIF and citizen-science images of weeds and invasive plants",
+table("Studies on GBIF and citizen-science images of invasive species and weeds",
       ["Study", "Dataset (source)", "What they did with the dataset", "Species", "Model", "Accuracy (%)"], [
-    ["Aliño et al. (2023), J. Eng. Sci. Technol.", "2,581 images from the ASEAN Centre for Biodiversity, IUCN, GBIF "
-     "and Google Images", "Assembled images of invasive alien plants of the Philippines; compared three CNNs with "
-     "five-fold cross-validation and a one-way ANOVA across folds", "24 invasive species",
-     "ResNet18 / MobileNetV2 / GoogLeNet", "90.8 / 87.4 / 87.0"],
+    ["Aliño et al. (2023), J. Eng. Sci. Technol.", "2,581 images, mainly from the ASEAN Centre for Biodiversity, "
+     "supplemented from the IUCN database, GBIF and Google Images", "Collected images by hand (no GBIF download, "
+     "filters or DOI reported; some images cropped to the organism); compared three CNNs with five-fold "
+     "cross-validation and a one-way ANOVA across folds", "24 invasive alien species of the Philippines, mixed taxa "
+     "(e.g. frogs, rats/mice, ants); not plant-specific", "ResNet18 / MobileNetV2 / GoogLeNet",
+     "90.8 / 87.4 / 87.0 (mean of 5 folds)"],
     ["Corceiro et al. (2023), Algorithms", "Vineyard flora images; public plant-image repositories (GBIF, "
      "iNaturalist, Flora-On) cited as sources", "Screened 80 CNN sub-architectures for vineyard flora, then trained "
      "the best ones and tested them on a second, new dataset", "Vineyard flora (number not stated in the abstract)",
@@ -110,8 +112,7 @@ rows = [["Olsen et al. (2019), Sci. Rep.", "DeepWeeds, 9 classes, five-fold cros
          "Trained the CNN from random initial weights, removed the fully connected layer, fed the features to a one-vs-rest RBF SVM tuned by grid "
          "search with five-fold CV (C = 2⁻¹, γ = 2⁻³)", "VGG16", "93.2", "95.9", "+2.70"],
         ["Wu et al. (2023), Sensors", "As above", "As above", "ResNet-50", "96.1", "97.6", "+1.50"]]
-for label, folder, proto in (("This study", dw9, "DeepWeeds, 9 classes, 60/20/20 split, single run"),
-                             ("This study", dw8, "DeepWeeds, 8 weed classes, 60/20/20 split, single run")):
+for label, folder, proto in (("This study", dw9, "DeepWeeds, 9 classes, 60/20/20 split, single run"),):
     for b in ("vgg16", "resnet50"):
         a, s = acc(folder, "e2e", b), acc(folder, "heads", b, "SVM") if load(folder, "heads", b) else None
         rows.append([label, proto, "Fine-tuned the CNN to convergence (early stopping), extracted penultimate features, "
